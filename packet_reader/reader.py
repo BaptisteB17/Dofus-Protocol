@@ -7,8 +7,9 @@ import datetime as dt
 import json
 import re
 import sys
+import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from .framer import TcpStreamReassembler
 from .process_detect import (
@@ -53,6 +54,9 @@ class PacketReader:
         auto_layout: bool = False,
         server_ports: Optional[Set[int]] = None,
         known_connections: Optional[List[DofusConnection]] = None,
+        on_packet: Optional[Callable[[Dict[str, Any]], None]] = None,
+        include_raw_hex: bool = False,
+        quiet: bool = False,
     ) -> None:
         self.active_map = active_map
         self.all_maps = all_maps
@@ -68,6 +72,9 @@ class PacketReader:
         self.exclude_pattern = exclude_pattern
         self.use_color = use_color and not json_output
         self.auto_layout = auto_layout
+        self.on_packet = on_packet
+        self.include_raw_hex = include_raw_hex
+        self.quiet = quiet
         self.server_ports: Set[int] = set(server_ports or {5555})
         self.known_client_endpoints: Set[Tuple[str, int]] = set()
         self.known_server_endpoints: Set[Tuple[str, int]] = set()
@@ -210,7 +217,7 @@ class PacketReader:
         ts_dt = dt.datetime.fromtimestamp(timestamp)
         ts_str = ts_dt.strftime("%H:%M:%S.") + f"{ts_dt.microsecond // 1000:03d}"
 
-        if self.json_output:
+        if self.on_packet is not None or self.json_output:
             record: Dict[str, Any] = {
                 "timestamp": ts_dt.isoformat(),
                 "direction": direction,
@@ -235,7 +242,23 @@ class PacketReader:
                 record["data"] = decoded
             if self.show_hex:
                 record["hex"] = pkt.payload.hex()
-            print(json.dumps(record, ensure_ascii=False), flush=True)
+            if self.include_raw_hex:
+                record["payload_hex"] = pkt.payload.hex()
+                record["frame_hex"] = raw_frame.hex()
+
+            if self.on_packet is not None:
+                self.on_packet(record)
+
+            if self.json_output:
+                out_rec = {
+                    k: v
+                    for k, v in record.items()
+                    if k not in ("payload_hex", "frame_hex")
+                }
+                print(json.dumps(out_rec, ensure_ascii=False), flush=True)
+                return
+
+        if self.quiet:
             return
 
         dir_color = _CYAN if direction == "C->S" else _GREEN
@@ -448,6 +471,35 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Disable ANSI colors in terminal output.",
     )
     parser.add_argument(
+        "--ui",
+        "--gui",
+        action="store_true",
+        dest="ui",
+        help="Launch the interactive browser-based packet inspector UI (automatically enables --decode).",
+    )
+    parser.add_argument(
+        "--ui-host",
+        default="127.0.0.1",
+        help="Host interface to bind the web UI server to (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--ui-port",
+        type=int,
+        default=8765,
+        help="Preferred port for the web UI server (default: 8765; auto-picks next free port if busy).",
+    )
+    parser.add_argument(
+        "--no-browser",
+        action="store_true",
+        help="Do not automatically open the browser when using --ui.",
+    )
+    parser.add_argument(
+        "--max-packets",
+        type=int,
+        default=5000,
+        help="Maximum number of packets kept in memory for the web UI (default: 5000).",
+    )
+    parser.add_argument(
         "--list-interfaces",
         action="store_true",
         help="List network interfaces available for capture and exit.",
@@ -508,11 +560,46 @@ def main(argv: Optional[List[str]] = None) -> int:
                 file=sys.stderr,
             )
 
+    try:
+        from scapy.all import PcapReader, sniff  # type: ignore
+    except ImportError:
+        print(
+            "Error: scapy is required for packet capture / pcap reading.\n"
+            "Install it with:\n"
+            "  pip install -r packet_reader/requirements.txt",
+            file=sys.stderr,
+        )
+        return 1
+
+    ui_server = None
+    on_packet_cb = None
+    if args.ui:
+        from .web_ui import PacketStore, WebUIServer
+
+        store = PacketStore(max_packets=args.max_packets)
+        bpf_preview = args.bpf_filter or build_bpf_filter(connections, ports)
+        store.update_meta(
+            status="running",
+            mode="pcap" if args.pcap else "live",
+            build=active_map.build,
+            interface=chosen_iface or "default",
+            filter=str(args.pcap) if args.pcap else bpf_preview,
+            connections=[
+                f"{c.process_name} (PID {c.pid}): {c.local_ip}:{c.local_port}->{c.remote_ip}:{c.remote_port}"
+                for c in connections
+            ],
+        )
+        ui_server = WebUIServer(store, host=args.ui_host, port=args.ui_port)
+        url = ui_server.start(open_browser=(not args.no_browser))
+        print(f"[*] Packet Inspector UI running at {url}", file=sys.stderr, flush=True)
+        on_packet_cb = store.add
+
+    decode_payload = args.decode or args.ui
     reader = PacketReader(
         active_map=active_map,
         all_maps=all_maps,
         auto_build=(args.build == "auto"),
-        decode_payload=args.decode,
+        decode_payload=decode_payload,
         json_output=args.json,
         full_names=args.full_names,
         show_obf=(not args.no_obf),
@@ -525,18 +612,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         auto_layout=args.auto_layout,
         server_ports=set(ports),
         known_connections=connections,
+        on_packet=on_packet_cb,
+        include_raw_hex=args.ui,
+        quiet=(args.ui and not args.json),
     )
-
-    try:
-        from scapy.all import PcapReader, sniff  # type: ignore
-    except ImportError:
-        print(
-            "Error: scapy is required for packet capture / pcap reading.\n"
-            "Install it with:\n"
-            "  pip install -r packet_reader/requirements.txt",
-            file=sys.stderr,
-        )
-        return 1
 
     print(
         f"[*] Loaded build {active_map.build} ({len(active_map)} mapped types).",
@@ -548,6 +627,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         pcap_path = Path(args.pcap)
         if not pcap_path.is_file():
             print(f"Error: pcap file not found: {pcap_path}", file=sys.stderr)
+            if ui_server is not None:
+                ui_server.stop()
             return 1
         print(f"[*] Reading {pcap_path} ...", file=sys.stderr, flush=True)
         with PcapReader(str(pcap_path)) as pcap:
@@ -556,6 +637,20 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if parsed is not None:
                     reader.handle_tcp_segment(*parsed)
         print(f"[*] Done. Emitted {reader.packet_count} packet(s).", file=sys.stderr)
+        if ui_server is not None:
+            ui_server.store.update_meta(status="done", build=reader.active_map.build)
+            print(
+                f"[*] UI ready at {ui_server.url} (press Ctrl+C to exit)...",
+                file=sys.stderr,
+                flush=True,
+            )
+            try:
+                while True:
+                    time.sleep(0.5)
+            except KeyboardInterrupt:
+                print("\n[*] Stopping UI server.", file=sys.stderr)
+            finally:
+                ui_server.stop()
         return 0
 
     bpf = args.bpf_filter or build_bpf_filter(connections, ports)
@@ -592,6 +687,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     except OSError as exc:
         print(f"Error starting capture: {exc}", file=sys.stderr)
         return 1
+    finally:
+        if ui_server is not None:
+            ui_server.stop()
 
     return 0
 

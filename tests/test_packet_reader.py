@@ -331,5 +331,82 @@ class TestPacketReaderOutputAndAutoSwitch(unittest.TestCase):
         self.assertIn("3.8.4.9", stdout.getvalue())
 
 
+class TestWebUI(unittest.TestCase):
+    def test_store_and_http_endpoints(self) -> None:
+        import urllib.request
+        from packet_reader.web_ui import PacketStore, WebUIServer
+
+        map_3849, all_maps = load_build_map("3.8.4.9")
+        chat_full = "com.ankama.dofus.server.game.protocol.chat.ChatChannelMessageEvent"
+        url_3849 = key_for_readable(map_3849, chat_full)
+        frame = build_game_frame("EVT", url_3849, pb_string(2, "ui test"))
+
+        store = PacketStore(max_packets=100)
+        store.update_meta(status="running", mode="live", build="3.8.4.9")
+        reader = PacketReader(
+            active_map=map_3849,
+            all_maps=all_maps,
+            decode_payload=True,
+            on_packet=store.add,
+            include_raw_hex=True,
+            quiet=True,
+        )
+        reader.handle_tcp_segment(
+            1700000001.25, "172.65.240.1", 5555, "192.168.1.20", 54321, 1, frame
+        )
+
+        server = WebUIServer(store, host="127.0.0.1", port=0)
+        url = server.start(open_browser=False)
+        try:
+            # Index HTML
+            with urllib.request.urlopen(url, timeout=5) as resp:
+                html = resp.read().decode("utf-8")
+                self.assertIn("Packet Inspector", html)
+
+            # Packet list omits raw hex
+            with urllib.request.urlopen(url + "api/packets", timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(len(data["packets"]), 1)
+                self.assertEqual(data["packets"][0]["name"], "ChatChannelMessageEvent")
+                self.assertEqual(data["packets"][0]["data"]["content"], "ui test")
+                self.assertNotIn("frame_hex", data["packets"][0])
+                self.assertEqual(data["stats"]["total"], 1)
+
+            # Single packet includes full hex
+            with urllib.request.urlopen(url + "api/packets/1", timeout=5) as resp:
+                detail = json.loads(resp.read().decode("utf-8"))
+                self.assertIn("payload_hex", detail)
+                self.assertIn("frame_hex", detail)
+                self.assertTrue(len(detail["frame_hex"]) > 0)
+
+            # Export JSONL
+            with urllib.request.urlopen(url + "api/export?format=jsonl", timeout=5) as resp:
+                lines = [ln for ln in resp.read().decode("utf-8").splitlines() if ln.strip()]
+                self.assertEqual(len(lines), 1)
+                self.assertEqual(json.loads(lines[0])["name"], "ChatChannelMessageEvent")
+
+            # Clear buffer
+            req = urllib.request.Request(url + "api/clear", method="POST", data=b"")
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                self.assertTrue(json.loads(resp.read().decode("utf-8"))["ok"])
+            with urllib.request.urlopen(url + "api/packets", timeout=5) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(len(data["packets"]), 0)
+        finally:
+            server.stop()
+
+    def test_store_ring_buffer_eviction(self) -> None:
+        from packet_reader.web_ui import PacketStore
+
+        store = PacketStore(max_packets=100)
+        for i in range(150):
+            store.add({"name": f"Pkt{i}", "kind": "EVT", "direction": "S->C", "size": 10})
+        data = store.get_packets()
+        self.assertEqual(len(data["packets"]), 100)
+        self.assertEqual(data["packets"][0]["id"], 51)
+        self.assertIsNone(store.get_packet(1))
+        self.assertIsNotNone(store.get_packet(150))
+
+
 if __name__ == "__main__":
     unittest.main()

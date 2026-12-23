@@ -41,7 +41,33 @@ Example output:
 11:32:45.211  S->C  RSP  #42    Pong (ef56)                       [2B]
 ```
 
-### Useful flags
+### Interactive Web UI (recommended)
+
+Launch a local browser-based packet inspector (no extra dependencies required, binds to `127.0.0.1` only):
+
+```sh
+python3 -m packet_reader --ui
+```
+
+On Windows inside a `.venv`:
+
+```powershell
+.\.venv\Scripts\python.exe -m packet_reader --ui
+```
+
+Features included in `--ui`:
+- Live scrollable packet table with direction (`C→S` / `S→C`), kind (`REQ`/`RSP`/`EVT`), `#uid`, unobfuscated name, obfuscated key, and size
+- Click any packet to inspect its **collapsible JSON Tree**, **Raw JSON** (payload or full envelope), and **Hex & Wire** dump
+- Automatic `REQ ↔ RSP` pairing highlight and one-click jump between correlated packets
+- Search by name, obfuscated key, `#uid`, regex (`.*`), or inside decoded JSON bodies (`JSON`)
+- Direction/kind filter pills, **Hide Ping/Pong**, **Hide Unknown**, **Mute type**, **Filter this type**, and **Starred** bookmarks
+- Pause/resume buffer, auto-scroll with unseen counter, live traffic stats drawer & top packet types
+- Export full capture (`.json` / `.jsonl` / JSON + hex) or the currently filtered view
+- Keyboard shortcuts: `/` or `Ctrl+K` (search), `Space` (pause/resume), `↑`/`↓` (navigate packets)
+
+Optional UI flags: `--ui-port 8765`, `--no-browser`, `--max-packets 5000`, and works with `--pcap capture.pcapng --ui` too.
+
+### Useful CLI flags
 
 ```sh
 # Decode message payloads using the build's .proto files (names, enums, nested messages, maps)

@@ -1,0 +1,2162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dofus 3 Packet Inspector</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230ea5e9'/%3E%3Ctext x='16' y='21' font-family='monospace' font-size='14' font-weight='700' text-anchor='middle' fill='white'%3ED3%3C/text%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg-0: #090c12;
+    --bg-1: #0f141e;
+    --bg-2: #151b28;
+    --bg-3: #1c2434;
+    --bg-hover: #1b2333;
+    --bg-selected: #1e2d47;
+    --bg-paired: rgba(251, 191, 36, 0.08);
+    --border: #232c3f;
+    --border-strong: #32405a;
+    --text: #e6edf5;
+    --text-dim: #8b98ae;
+    --text-muted: #5f6c82;
+    --cyan: #38bdf8;
+    --cyan-bg: rgba(56, 189, 248, 0.14);
+    --green: #34d399;
+    --green-bg: rgba(52, 211, 153, 0.14);
+    --amber: #fbbf24;
+    --amber-bg: rgba(251, 191, 36, 0.15);
+    --purple: #c084fc;
+    --purple-bg: rgba(192, 132, 252, 0.15);
+    --red: #f87171;
+    --red-bg: rgba(248, 113, 113, 0.15);
+    --blue: #60a5fa;
+    --accent: #38bdf8;
+    --mono: "JetBrains Mono", "Cascadia Code", "Fira Code", "SF Mono", Consolas, ui-monospace, monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --radius: 7px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg-0);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button, input, select {
+    font-family: inherit;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* App shell */
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* Top toolbar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--bg-1);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 13.5px;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+
+  .brand-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #0ea5e9, #6366f1);
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.12) inset;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    background: var(--green-bg);
+    color: var(--green);
+    border: 1px solid rgba(52, 211, 153, 0.25);
+    white-space: nowrap;
+  }
+  .status-pill.paused {
+    background: var(--amber-bg);
+    color: var(--amber);
+    border-color: rgba(251, 191, 36, 0.3);
+  }
+  .status-pill.offline {
+    background: var(--red-bg);
+    color: var(--red);
+    border-color: rgba(248, 113, 113, 0.3);
+  }
+  .status-pill.pcap {
+    background: var(--purple-bg);
+    color: var(--purple);
+    border-color: rgba(192, 132, 252, 0.3);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .status-pill.live .dot {
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+
+  .meta-pill {
+    padding: 3px 8px;
+    border-radius: 5px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  .search-wrap {
+    flex: 1 1 240px;
+    max-width: 460px;
+    display: flex;
+    align-items: center;
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0 6px 0 10px;
+    height: 30px;
+    gap: 6px;
+    transition: border-color 0.15s;
+  }
+  .search-wrap:focus-within {
+    border-color: var(--cyan);
+    box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.12);
+  }
+  .search-icon { color: var(--text-muted); font-size: 12px; }
+  .search-input {
+    flex: 1;
+    min-width: 80px;
+    background: transparent;
+    border: none;
+    outline: none;
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .search-input::placeholder { color: var(--text-muted); }
+
+  .search-toggle {
+    padding: 2px 6px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+  }
+  .search-toggle:hover { color: var(--text); background: var(--bg-2); }
+  .search-toggle.active {
+    color: var(--cyan);
+    background: var(--cyan-bg);
+    border-color: rgba(56, 189, 248, 0.3);
+  }
+
+  .toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: var(--radius);
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.12s, border-color 0.12s, color 0.12s;
+  }
+  .btn:hover { background: var(--bg-3); border-color: var(--border-strong); }
+  .btn.active {
+    background: var(--cyan-bg);
+    color: var(--cyan);
+    border-color: rgba(56, 189, 248, 0.35);
+  }
+  .btn.warn.active {
+    background: var(--amber-bg);
+    color: var(--amber);
+    border-color: rgba(251, 191, 36, 0.35);
+  }
+  .btn.danger:hover {
+    background: var(--red-bg);
+    color: var(--red);
+    border-color: rgba(248, 113, 113, 0.35);
+  }
+  .btn.sm { height: 24px; padding: 0 8px; font-size: 11px; border-radius: 5px; }
+
+  .export-wrap { position: relative; }
+  .dropdown {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 4px);
+    min-width: 170px;
+    background: var(--bg-2);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    padding: 4px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+    z-index: 50;
+    display: none;
+  }
+  .dropdown.open { display: block; }
+  .dropdown button {
+    width: 100%;
+    text-align: left;
+    padding: 7px 10px;
+    border: none;
+    background: transparent;
+    color: var(--text);
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .dropdown button:hover { background: var(--bg-3); }
+
+  /* Filter strip */
+  .filterbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    background: var(--bg-1);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .seg {
+    display: inline-flex;
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg button {
+    padding: 3px 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button.active { background: var(--bg-3); color: var(--text); }
+  .seg button.active.c2s { background: var(--cyan-bg); color: var(--cyan); }
+  .seg button.active.s2c { background: var(--green-bg); color: var(--green); }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.12s;
+  }
+  .chip:hover { color: var(--text); border-color: var(--border-strong); }
+  .chip.active.req { background: var(--cyan-bg); color: var(--cyan); border-color: rgba(56, 189, 248, 0.35); }
+  .chip.active.rsp { background: var(--amber-bg); color: var(--amber); border-color: rgba(251, 191, 36, 0.35); }
+  .chip.active.evt { background: var(--purple-bg); color: var(--purple); border-color: rgba(192, 132, 252, 0.35); }
+  .chip.active.std { background: var(--bg-3); color: var(--text); border-color: var(--border-strong); }
+  .chip.muted-tag {
+    background: var(--red-bg);
+    color: var(--red);
+    border-color: rgba(248, 113, 113, 0.3);
+    font-family: var(--mono);
+    font-weight: 500;
+  }
+  .chip.pin-tag {
+    background: var(--cyan-bg);
+    color: var(--cyan);
+    border-color: rgba(56, 189, 248, 0.35);
+    font-family: var(--mono);
+    font-weight: 500;
+  }
+  .chip .x { opacity: 0.75; margin-left: 2px; }
+  .chip .x:hover { opacity: 1; }
+
+  .divider-v {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+  }
+
+  .filter-right {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  /* Collapsible Stats Drawer */
+  .stats-drawer {
+    display: none;
+    padding: 10px 14px;
+    background: var(--bg-1);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    gap: 14px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .stats-drawer.open { display: flex; }
+
+  .stat-cards {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .stat-card {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    min-width: 96px;
+  }
+  .stat-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+  .stat-value {
+    font-family: var(--mono);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .ratio-box {
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+    min-width: 180px;
+  }
+  .ratio-bar {
+    height: 7px;
+    border-radius: 99px;
+    overflow: hidden;
+    display: flex;
+    background: var(--bg-0);
+    margin-top: 6px;
+  }
+  .ratio-c2s { background: var(--cyan); }
+  .ratio-s2c { background: var(--green); }
+  .ratio-legend {
+    display: flex;
+    justify-content: space-between;
+    font-family: var(--mono);
+    font-size: 10.5px;
+    color: var(--text-dim);
+    margin-top: 4px;
+  }
+
+  .top-types {
+    flex: 1 1 280px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 8px 12px;
+  }
+  .top-types-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 5px;
+  }
+  .type-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 7px;
+    background: var(--bg-1);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+  .type-pill:hover { border-color: var(--cyan); color: var(--text); }
+  .type-pill .cnt { color: var(--cyan); font-weight: 600; }
+
+  /* Main split workspace */
+  .workspace {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+    position: relative;
+  }
+
+  .list-pane {
+    flex: 1 1 56%;
+    min-width: 280px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg-0);
+  }
+
+  .resizer {
+    width: 5px;
+    cursor: col-resize;
+    background: var(--border);
+    transition: background 0.12s;
+    flex-shrink: 0;
+    position: relative;
+  }
+  .resizer:hover, .resizer.dragging { background: var(--cyan); }
+
+  .detail-pane {
+    flex: 0 0 44%;
+    min-width: 280px;
+    max-width: 75vw;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg-1);
+  }
+
+  /* Packet table */
+  .table-scroll {
+    flex: 1;
+    overflow: auto;
+    position: relative;
+  }
+
+  table.pkt-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 11.8px;
+    table-layout: fixed;
+  }
+
+  table.pkt-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--bg-1);
+    border-bottom: 1px solid var(--border);
+    color: var(--text-muted);
+    font-family: var(--sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    text-align: left;
+    padding: 7px 8px;
+    user-select: none;
+  }
+
+  table.pkt-table tbody tr {
+    border-bottom: 1px solid rgba(35, 44, 63, 0.55);
+    cursor: pointer;
+    height: 28px;
+  }
+  table.pkt-table tbody tr:hover { background: var(--bg-hover); }
+  table.pkt-table tbody tr.paired { background: var(--bg-paired); }
+  table.pkt-table tbody tr.selected {
+    background: var(--bg-selected);
+    box-shadow: inset 2px 0 0 var(--cyan);
+  }
+  table.pkt-table tbody tr.unknown td.col-name { color: var(--red); }
+
+  table.pkt-table td {
+    padding: 4px 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .col-star { width: 28px; text-align: center; }
+  .col-id { width: 46px; color: var(--text-muted); }
+  .col-time { width: 108px; color: var(--text-dim); }
+  .col-dir { width: 56px; }
+  .col-kind { width: 50px; }
+  .col-uid { width: 56px; color: var(--text-dim); }
+  .col-name { width: auto; color: var(--text); font-weight: 500; }
+  .col-obf { width: 62px; color: var(--text-muted); }
+  .col-size { width: 60px; text-align: right; color: var(--text-dim); }
+
+  .star-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    opacity: 0.25;
+    cursor: pointer;
+    padding: 0;
+    font-size: 13px;
+    line-height: 1;
+  }
+  tr:hover .star-btn, .star-btn.starred { opacity: 1; }
+  .star-btn.starred { color: var(--amber); }
+
+  .badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    line-height: 1.4;
+  }
+  .badge.c2s { background: var(--cyan-bg); color: var(--cyan); }
+  .badge.s2c { background: var(--green-bg); color: var(--green); }
+  .badge.req { background: var(--cyan-bg); color: var(--cyan); }
+  .badge.rsp { background: var(--amber-bg); color: var(--amber); }
+  .badge.evt { background: var(--purple-bg); color: var(--purple); }
+  .badge.login { background: var(--bg-3); color: var(--text-dim); }
+
+  .empty-list {
+    position: absolute;
+    inset: 40px 20px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    color: var(--text-dim);
+    pointer-events: none;
+  }
+  .empty-list .icon { font-size: 32px; opacity: 0.35; margin-bottom: 10px; }
+  .empty-list h3 { margin: 0 0 6px; font-size: 14px; color: var(--text); }
+  .empty-list p { margin: 0; max-width: 340px; font-size: 12px; line-height: 1.5; }
+
+  .new-banner {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--cyan);
+    color: #06131f;
+    font-weight: 600;
+    font-size: 11.5px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    display: none;
+    z-index: 10;
+    border: none;
+  }
+  .new-banner.show { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* Detail Inspector */
+  .detail-empty {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 32px;
+    color: var(--text-muted);
+  }
+  .detail-empty h3 { color: var(--text-dim); margin: 0 0 6px; font-size: 14px; }
+  .detail-empty p { margin: 0; font-size: 12px; max-width: 280px; line-height: 1.5; }
+
+  .detail-header {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-2);
+    flex-shrink: 0;
+  }
+  .detail-title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .detail-name {
+    font-family: var(--mono);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+    word-break: break-all;
+  }
+  .detail-fullname {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    margin-top: 3px;
+    word-break: break-all;
+  }
+  .detail-actions {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    margin-top: 9px;
+  }
+  .detail-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(125px, 1fr));
+    gap: 6px 10px;
+    margin-top: 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--border);
+  }
+  .meta-item { min-width: 0; }
+  .meta-k {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+  }
+  .meta-v {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 12px;
+    background: var(--bg-1);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .tab {
+    padding: 8px 10px;
+    border: none;
+    background: transparent;
+    color: var(--text-dim);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+
+  .tab-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-1);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+
+  .json-search {
+    flex: 1 1 130px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 5px;
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    font-size: 11.5px;
+    outline: none;
+  }
+  .json-search:focus { border-color: var(--cyan); }
+
+  .detail-body {
+    flex: 1;
+    overflow: auto;
+    padding: 12px 14px;
+    background: var(--bg-0);
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  /* JSON Tree */
+  .jt-node { position: relative; }
+  .jt-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    border-radius: 4px;
+    padding: 0 4px;
+    margin: 0 -4px;
+  }
+  .jt-line:hover { background: rgba(255, 255, 255, 0.04); }
+  .jt-line.hit { background: rgba(251, 191, 36, 0.16); }
+  .jt-children {
+    margin-left: 16px;
+    padding-left: 8px;
+    border-left: 1px solid rgba(50, 64, 90, 0.55);
+  }
+  .jt-toggle {
+    width: 14px;
+    flex-shrink: 0;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0;
+    font-size: 10px;
+    line-height: 19px;
+    text-align: center;
+  }
+  .jt-toggle:hover { color: var(--text); }
+  .jt-spacer { width: 14px; flex-shrink: 0; }
+  .jt-key { color: #7dd3fc; }
+  .jt-idx { color: var(--text-muted); }
+  .jt-colon { color: var(--text-muted); margin-right: 4px; }
+  .jt-brace { color: var(--text-dim); }
+  .jt-summary { color: var(--text-muted); font-size: 11px; margin-left: 4px; font-style: italic; }
+  .jt-str { color: #86efac; word-break: break-word; }
+  .jt-num { color: #fcd34d; }
+  .jt-bool { color: #c084fc; font-weight: 600; }
+  .jt-null { color: #f87171; font-style: italic; }
+  .jt-copy {
+    margin-left: auto;
+    opacity: 0;
+    border: none;
+    background: var(--bg-2);
+    color: var(--text-dim);
+    border-radius: 3px;
+    font-size: 10px;
+    padding: 1px 5px;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .jt-line:hover .jt-copy { opacity: 1; }
+  .jt-copy:hover { color: var(--text); background: var(--bg-3); }
+
+  pre.raw-json {
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+
+  .hex-section { margin-bottom: 18px; }
+  .hex-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+  }
+  .hex-dump {
+    background: var(--bg-1);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.55;
+    overflow-x: auto;
+    white-space: pre;
+  }
+  .hex-off { color: var(--text-muted); }
+  .hex-bytes { color: var(--text); }
+  .hex-asc { color: var(--green); }
+
+  .toast {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    background: var(--bg-3);
+    color: var(--text);
+    border: 1px solid var(--border-strong);
+    padding: 7px 13px;
+    border-radius: var(--radius);
+    font-size: 12px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity 0.16s, transform 0.16s;
+    z-index: 100;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* Subtle scrollbars */
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #263147; border-radius: 5px; border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background: #364564; background-clip: content-box; }
+
+  @media (max-width: 820px) {
+    .workspace { flex-direction: column; }
+    .resizer { width: 100%; height: 5px; cursor: row-resize; }
+    .detail-pane { max-width: none; flex: 0 0 45%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">D3</div>
+      <span>Packet Inspector</span>
+    </div>
+    <div id="statusPill" class="status-pill live"><span class="dot"></span><span id="statusText">CONNECTING</span></div>
+    <span id="buildPill" class="meta-pill" title="Active protocol build">build: -</span>
+
+    <div class="search-wrap" title="Filter packets (shortcut: /)">
+      <span class="search-icon">&#128269;</span>
+      <input id="searchInput" class="search-input" type="text" placeholder="Search packet name, key, #uid, or regex..." autocomplete="off" spellcheck="false" />
+      <button id="regexToggle" class="search-toggle" title="Use regex matching">.*</button>
+      <button id="bodySearchToggle" class="search-toggle" title="Also search inside decoded JSON fields & values">JSON</button>
+    </div>
+
+    <div class="toolbar-actions">
+      <button id="pauseBtn" class="btn warn" title="Pause/Resume display (Space)">Pause</button>
+      <button id="autoscrollBtn" class="btn active" title="Keep scrolled to newest packet">Auto-scroll</button>
+      <button id="statsBtn" class="btn" title="Toggle live traffic statistics">Stats</button>
+      <div class="export-wrap">
+        <button id="exportBtn" class="btn">Export &#9662;</button>
+        <div id="exportMenu" class="dropdown">
+          <button data-export="json">Download JSON (.json)</button>
+          <button data-export="jsonl">Download JSONL (.jsonl)</button>
+          <button data-export="filtered-json">Export Filtered View (.json)</button>
+          <button data-export="json-hex">Download JSON + Hex</button>
+        </div>
+      </div>
+      <button id="clearBtn" class="btn danger" title="Clear captured packets">Clear</button>
+    </div>
+  </header>
+
+  <!-- Filter Bar -->
+  <div class="filterbar">
+    <div class="seg" role="group" aria-label="Direction">
+      <button class="active" data-dir="all">All</button>
+      <button class="c2s" data-dir="C->S">C&rarr;S</button>
+      <button class="s2c" data-dir="S->C">S&rarr;C</button>
+    </div>
+
+    <div class="divider-v"></div>
+
+    <button class="chip active req" data-kind="REQ">REQ</button>
+    <button class="chip active rsp" data-kind="RSP">RSP</button>
+    <button class="chip active evt" data-kind="EVT">EVT</button>
+
+    <div class="divider-v"></div>
+
+    <button id="hidePingBtn" class="chip" title="Hide Ping and Pong keep-alive packets">Hide Ping/Pong</button>
+    <button id="hideUnknownBtn" class="chip" title="Hide packets missing from type-urls.json">Hide Unknown</button>
+    <button id="starredOnlyBtn" class="chip" title="Show only starred packets">&#9733; Starred</button>
+
+    <div id="dynamicChips" style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;"></div>
+
+    <div class="filter-right">
+      <span id="rateLabel">0.0 pkt/s</span>
+      <span id="countLabel">0 / 0</span>
+    </div>
+  </div>
+
+  <!-- Stats Drawer -->
+  <section id="statsDrawer" class="stats-drawer">
+    <div class="stat-cards">
+      <div class="stat-card"><div class="stat-label">Total</div><div id="stTotal" class="stat-value">0</div></div>
+      <div class="stat-card"><div class="stat-label">Rate</div><div id="stRate" class="stat-value">0/s</div></div>
+      <div class="stat-card"><div class="stat-label">Bytes</div><div id="stBytes" class="stat-value">0 B</div></div>
+      <div class="stat-card"><div class="stat-label">REQ / RSP / EVT</div><div id="stKinds" class="stat-value" style="font-size:12.5px;">0 / 0 / 0</div></div>
+    </div>
+    <div class="ratio-box">
+      <div class="stat-label">Traffic Direction</div>
+      <div class="ratio-bar">
+        <div id="ratioC2S" class="ratio-c2s" style="width:50%"></div>
+        <div id="ratioS2C" class="ratio-s2c" style="width:50%"></div>
+      </div>
+      <div class="ratio-legend">
+        <span id="stC2S">C&rarr;S 0</span>
+        <span id="stS2C">S&rarr;C 0</span>
+      </div>
+    </div>
+    <div class="top-types">
+      <div class="stat-label">Top Packet Types (click to filter)</div>
+      <div id="topTypesList" class="top-types-list"></div>
+    </div>
+  </section>
+
+  <!-- Main Workspace -->
+  <main class="workspace" id="workspace">
+    <section class="list-pane" id="listPane">
+      <div class="table-scroll" id="tableScroll">
+        <table class="pkt-table">
+          <thead>
+            <tr>
+              <th class="col-star" title="Starred"></th>
+              <th class="col-id">#</th>
+              <th class="col-time">Time</th>
+              <th class="col-dir">Dir</th>
+              <th class="col-kind">Kind</th>
+              <th class="col-uid">UID</th>
+              <th class="col-name">Packet Name</th>
+              <th class="col-obf">Obf</th>
+              <th class="col-size">Size</th>
+            </tr>
+          </thead>
+          <tbody id="pktBody"></tbody>
+        </table>
+        <div id="emptyList" class="empty-list">
+          <div class="icon">&#128225;</div>
+          <h3 id="emptyTitle">Waiting for Dofus packets...</h3>
+          <p id="emptyDesc">Move in game, send a chat message, or open a menu to see live unobfuscated packets stream in.</p>
+        </div>
+      </div>
+      <button id="newBanner" class="new-banner">&#8595; Jump to newest (<span id="newCount">0</span>)</button>
+    </section>
+
+    <div class="resizer" id="resizer" title="Drag to resize panes"></div>
+
+    <aside class="detail-pane" id="detailPane">
+      <div id="detailEmpty" class="detail-empty">
+        <h3>Select a packet to inspect</h3>
+        <p>Click any row on the left to browse its decoded JSON fields and values, inspect paired request/response frames, or view raw wire hex.</p>
+      </div>
+
+      <div id="detailContent" style="display:none;flex-direction:column;height:100%;min-height:0;">
+        <div class="detail-header">
+          <div class="detail-title-row">
+            <div style="min-width:0;">
+              <div id="dName" class="detail-name"></div>
+              <div id="dFullName" class="detail-fullname"></div>
+            </div>
+            <div style="display:flex;gap:4px;flex-shrink:0;">
+              <span id="dDirBadge" class="badge"></span>
+              <span id="dKindBadge" class="badge"></span>
+            </div>
+          </div>
+
+          <div class="detail-actions">
+            <button id="dStarBtn" class="btn sm">&#9734; Star</button>
+            <button id="dPairBtn" class="btn sm" style="display:none;"></button>
+            <button id="dOnlyBtn" class="btn sm">Filter this type</button>
+            <button id="dMuteBtn" class="btn sm danger">Mute type</button>
+            <button id="dCopyNameBtn" class="btn sm">Copy name</button>
+          </div>
+
+          <div id="dMetaGrid" class="detail-meta-grid"></div>
+        </div>
+
+        <div class="tabs">
+          <button class="tab active" data-tab="tree">JSON Tree</button>
+          <button class="tab" data-tab="raw">Raw JSON</button>
+          <button class="tab" data-tab="hex">Hex &amp; Wire</button>
+        </div>
+
+        <div id="treeToolbar" class="tab-toolbar">
+          <input id="jsonSearch" class="json-search" type="text" placeholder="Highlight field or value..." autocomplete="off" spellcheck="false" />
+          <button id="expandAllBtn" class="btn sm">Expand all</button>
+          <button id="collapseAllBtn" class="btn sm">Collapse all</button>
+          <button id="copyJsonBtn" class="btn sm">Copy JSON</button>
+        </div>
+
+        <div id="rawToolbar" class="tab-toolbar" style="display:none;">
+          <button id="rawPayloadBtn" class="btn sm active">Payload data</button>
+          <button id="rawFullBtn" class="btn sm">Full envelope</button>
+          <button id="copyRawBtn" class="btn sm" style="margin-left:auto;">Copy</button>
+        </div>
+
+        <div id="hexToolbar" class="tab-toolbar" style="display:none;">
+          <span style="font-size:11px;color:var(--text-dim);">Inner payload &amp; outer GameMessage wire bytes</span>
+          <button id="copyHexBtn" class="btn sm" style="margin-left:auto;">Copy Payload Hex</button>
+        </div>
+
+        <div id="detailBody" class="detail-body"></div>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const state = {
+    packets: [],
+    byId: new Map(),
+    uidIndex: new Map(), // "game:42" or "login:abc" -> [ids]
+    maxPackets: 5000,
+    paused: false,
+    pausedBuffer: [],
+    autoscroll: true,
+    unseenCount: 0,
+    selectedId: null,
+    selectedFull: null,
+    activeTab: "tree",
+    rawMode: "payload",
+    dir: "all",
+    kinds: new Set(["REQ", "RSP", "EVT"]),
+    hidePing: false,
+    hideUnknown: false,
+    starredOnly: false,
+    starredIds: new Set(),
+    mutedTypes: new Set(),
+    pinnedType: null,
+    search: "",
+    useRegex: false,
+    searchBody: false,
+    jsonSearch: "",
+    stats: {},
+    meta: {},
+    connected: false,
+    pendingRender: [],
+    rafScheduled: false,
+    searchCache: new Map(),
+  };
+
+  // DOM helpers
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => t.classList.remove("show"), 1600);
+  }
+
+  async function copyText(text, label = "Copied") {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(label);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); toast(label); } catch {}
+      ta.remove();
+    }
+  }
+
+  function formatTime(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(11, 23);
+    const pad = (n, w = 2) => String(n).padStart(w, "0");
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
+  }
+
+  function formatBytes(n) {
+    if (!n) return "0 B";
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function pairKey(pkt) {
+    if (pkt.protocol === "game" && pkt.uid !== undefined && pkt.uid !== null && pkt.uid !== 0) {
+      return `game:${pkt.uid}`;
+    }
+    if (pkt.protocol === "login" && pkt.uuid) {
+      return `login:${pkt.uuid}`;
+    }
+    return null;
+  }
+
+  function findPairedPacket(pkt) {
+    const key = pairKey(pkt);
+    if (!key) return null;
+    const ids = state.uidIndex.get(key) || [];
+    for (const id of ids) {
+      if (id === pkt.id) continue;
+      const other = state.byId.get(id);
+      if (!other) continue;
+      if ((pkt.kind === "REQ" && other.kind === "RSP") || (pkt.kind === "RSP" && other.kind === "REQ")) {
+        return other;
+      }
+    }
+    return null;
+  }
+
+  function isPingPacket(pkt) {
+    const n = (pkt.name || "").toLowerCase();
+    return (
+      n === "ping" ||
+      n === "pong" ||
+      n === "pingrequest" ||
+      n === "pongevent" ||
+      n === "pongresponse" ||
+      n === "basicpingrequest" ||
+      n === "basicpongmessage"
+    );
+  }
+
+  function buildSearchMatcher() {
+    const q = state.search.trim();
+    if (!q) return null;
+    if (state.useRegex) {
+      try {
+        const re = new RegExp(q, "i");
+        return (hay) => re.test(hay);
+      } catch {
+        return () => false;
+      }
+    }
+    const lower = q.toLowerCase();
+    return (hay) => hay.toLowerCase().includes(lower);
+  }
+
+  let currentMatcher = null;
+
+  function matchesFilter(pkt) {
+    if (state.dir !== "all" && pkt.direction !== state.dir) return false;
+    if (!state.kinds.has(pkt.kind)) return false;
+    if (state.hidePing && isPingPacket(pkt)) return false;
+    if (state.hideUnknown && !pkt.known) return false;
+    if (state.starredOnly && !state.starredIds.has(pkt.id)) return false;
+    if (state.pinnedType && pkt.name !== state.pinnedType) return false;
+    if (state.mutedTypes.has(pkt.name)) return false;
+
+    if (currentMatcher) {
+      const idStr = pkt.uid !== undefined && pkt.uid !== null ? `#${pkt.uid}` : (pkt.uuid || "");
+      const headerHay = `${pkt.name || ""} ${pkt.full_name || ""} ${pkt.obfuscated_key || ""} ${idStr}`;
+      if (!currentMatcher(headerHay)) {
+        if (!state.searchBody) return false;
+        let jsonStr = state.searchCache.get(pkt.id);
+        if (jsonStr === undefined) {
+          jsonStr = pkt.data ? JSON.stringify(pkt.data) : "";
+          state.searchCache.set(pkt.id, jsonStr);
+        }
+        if (!currentMatcher(jsonStr)) return false;
+      }
+    }
+    return true;
+  }
+
+  function updateStatusUI() {
+    const pill = $("statusPill");
+    const txt = $("statusText");
+    pill.className = "status-pill";
+    if (!state.connected && state.meta.mode !== "pcap") {
+      pill.classList.add("offline");
+      txt.textContent = "DISCONNECTED";
+    } else if (state.meta.mode === "pcap" && state.meta.status === "done") {
+      pill.classList.add("pcap");
+      txt.textContent = "PCAP LOADED";
+    } else if (state.paused) {
+      pill.classList.add("paused");
+      txt.textContent = `PAUSED (${state.pausedBuffer.length})`;
+    } else {
+      pill.classList.add("live");
+      txt.textContent = state.meta.mode === "pcap" ? "REPLAY" : "LIVE";
+    }
+
+    const build = state.meta.build || "-";
+    const bPill = $("buildPill");
+    bPill.textContent = `build: ${build}`;
+    const conns = state.meta.connections || [];
+    if (conns.length > 0) {
+      bPill.title = `Build ${build} • ${conns.join(", ")}`;
+    } else if (state.meta.filter) {
+      bPill.title = `Build ${build} • filter: ${state.meta.filter}`;
+    }
+  }
+
+  function updateStatsUI() {
+    const st = state.stats || {};
+    $("stTotal").textContent = String(st.total ?? state.packets.length);
+    $("stRate").textContent = `${st.rate ?? 0}/s`;
+    $("rateLabel").textContent = `${st.rate ?? 0} pkt/s`;
+    $("stBytes").textContent = formatBytes(st.bytes ?? 0);
+    $("stKinds").textContent = `${st.req ?? 0} / ${st.rsp ?? 0} / ${st.evt ?? 0}`;
+
+    const c2s = st.c2s ?? 0;
+    const s2c = st.s2c ?? 0;
+    const sum = Math.max(1, c2s + s2c);
+    $("ratioC2S").style.width = `${(c2s / sum) * 100}%`;
+    $("ratioS2C").style.width = `${(s2c / sum) * 100}%`;
+    $("stC2S").textContent = `C→S ${c2s}`;
+    $("stS2C").textContent = `S→C ${s2c}`;
+
+    const top = $("topTypesList");
+    top.innerHTML = "";
+    for (const item of st.top_types || []) {
+      const btn = el("button", "type-pill");
+      btn.title = `Click to filter to ${item.name}`;
+      btn.append(el("span", "", item.name), el("span", "cnt", String(item.count)));
+      btn.addEventListener("click", () => {
+        state.pinnedType = state.pinnedType === item.name ? null : item.name;
+        renderDynamicChips();
+        rebuildTable();
+      });
+      top.appendChild(btn);
+    }
+  }
+
+  function renderDynamicChips() {
+    const host = $("dynamicChips");
+    host.innerHTML = "";
+    if (state.pinnedType) {
+      const c = el("button", "chip pin-tag");
+      c.append(el("span", "", `Only: ${state.pinnedType}`), el("span", "x", "×"));
+      c.addEventListener("click", () => {
+        state.pinnedType = null;
+        renderDynamicChips();
+        rebuildTable();
+      });
+      host.appendChild(c);
+    }
+    for (const name of state.mutedTypes) {
+      const c = el("button", "chip muted-tag");
+      c.title = "Click to unmute";
+      c.append(el("span", "", `Muted: ${name}`), el("span", "x", "×"));
+      c.addEventListener("click", () => {
+        state.mutedTypes.delete(name);
+        renderDynamicChips();
+        rebuildTable();
+      });
+      host.appendChild(c);
+    }
+  }
+
+  function updateCountLabel() {
+    const shown = $("pktBody").childElementCount;
+    $("countLabel").textContent = `${shown} / ${state.packets.length}`;
+    const empty = $("emptyList");
+    if (shown === 0) {
+      empty.style.display = "flex";
+      if (state.packets.length === 0) {
+        $("emptyTitle").textContent = state.meta.mode === "pcap" ? "No packets found in capture" : "Waiting for Dofus packets...";
+        $("emptyDesc").textContent = "Move in game, send a chat message, or open a menu to see live unobfuscated packets stream in.";
+      } else {
+        $("emptyTitle").textContent = "No packets match current filters";
+        $("emptyDesc").textContent = "Try clearing the search query, unmuting packet types, or switching direction/kind filters.";
+      }
+    } else {
+      empty.style.display = "none";
+    }
+  }
+
+  function createRow(pkt) {
+    const tr = document.createElement("tr");
+    tr.dataset.id = String(pkt.id);
+    if (!pkt.known) tr.classList.add("unknown");
+    if (pkt.id === state.selectedId) tr.classList.add("selected");
+
+    const tdStar = el("td", "col-star");
+    const starBtn = el("button", "star-btn", state.starredIds.has(pkt.id) ? "★" : "☆");
+    if (state.starredIds.has(pkt.id)) starBtn.classList.add("starred");
+    starBtn.title = "Bookmark packet";
+    starBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleStar(pkt.id);
+    });
+    tdStar.appendChild(starBtn);
+
+    const tdId = el("td", "col-id", String(pkt.id));
+    const tdTime = el("td", "col-time", formatTime(pkt.timestamp));
+
+    const tdDir = el("td", "col-dir");
+    const isC2S = pkt.direction === "C->S";
+    tdDir.appendChild(el("span", `badge ${isC2S ? "c2s" : "s2c"}`, isC2S ? "C→S" : "S→C"));
+
+    const tdKind = el("td", "col-kind");
+    const kCls = (pkt.kind || "").toLowerCase();
+    tdKind.appendChild(el("span", `badge ${kCls}`, pkt.kind || "?"));
+
+    const uidText =
+      pkt.uid !== undefined && pkt.uid !== null
+        ? `#${pkt.uid}`
+        : pkt.uuid
+        ? pkt.uuid.slice(0, 6)
+        : "";
+    const tdUid = el("td", "col-uid", uidText);
+
+    const tdName = el("td", "col-name", pkt.name || "Unknown");
+    tdName.title = pkt.full_name || pkt.name || "";
+
+    const obfText = pkt.protocol === "login" ? "login" : (pkt.obfuscated_key || "");
+    const tdObf = el("td", "col-obf", obfText);
+
+    const tdSize = el("td", "col-size", `${pkt.size ?? 0}B`);
+
+    tr.append(tdStar, tdId, tdTime, tdDir, tdKind, tdUid, tdName, tdObf, tdSize);
+    tr.addEventListener("click", () => selectPacket(pkt.id));
+    return tr;
+  }
+
+  function highlightRowsForSelection() {
+    const tbody = $("pktBody");
+    const selected = state.selectedId ? state.byId.get(state.selectedId) : null;
+    const pKey = selected ? pairKey(selected) : null;
+    for (const tr of tbody.children) {
+      const id = Number(tr.dataset.id);
+      tr.classList.toggle("selected", id === state.selectedId);
+      if (pKey && id !== state.selectedId) {
+        const pkt = state.byId.get(id);
+        tr.classList.toggle("paired", Boolean(pkt && pairKey(pkt) === pKey));
+      } else {
+        tr.classList.remove("paired");
+      }
+    }
+  }
+
+  function toggleStar(id) {
+    if (state.starredIds.has(id)) {
+      state.starredIds.delete(id);
+    } else {
+      state.starredIds.add(id);
+    }
+    const tr = $("pktBody").querySelector(`tr[data-id="${id}"]`);
+    if (tr) {
+      const btn = tr.querySelector(".star-btn");
+      if (btn) {
+        const starred = state.starredIds.has(id);
+        btn.classList.toggle("starred", starred);
+        btn.textContent = starred ? "★" : "☆";
+      }
+    }
+    if (state.selectedId === id) {
+      const dBtn = $("dStarBtn");
+      const starred = state.starredIds.has(id);
+      dBtn.textContent = starred ? "★ Starred" : "☆ Star";
+      dBtn.classList.toggle("active", starred);
+    }
+    if (state.starredOnly) rebuildTable();
+  }
+
+  function rebuildTable() {
+    currentMatcher = buildSearchMatcher();
+    const tbody = $("pktBody");
+    const frag = document.createDocumentFragment();
+    for (const pkt of state.packets) {
+      if (matchesFilter(pkt)) frag.appendChild(createRow(pkt));
+    }
+    tbody.innerHTML = "";
+    tbody.appendChild(frag);
+    highlightRowsForSelection();
+    updateCountLabel();
+    if (state.autoscroll) {
+      const sc = $("tableScroll");
+      sc.scrollTop = sc.scrollHeight;
+    }
+  }
+
+  function indexPacket(pkt) {
+    state.packets.push(pkt);
+    state.byId.set(pkt.id, pkt);
+    const key = pairKey(pkt);
+    if (key) {
+      let arr = state.uidIndex.get(key);
+      if (!arr) { arr = []; state.uidIndex.set(key, arr); }
+      arr.push(pkt.id);
+    }
+    while (state.packets.length > state.maxPackets) {
+      const old = state.packets.shift();
+      state.byId.delete(old.id);
+      state.searchCache.delete(old.id);
+      state.starredIds.delete(old.id);
+      const oldKey = pairKey(old);
+      if (oldKey) {
+        const arr = state.uidIndex.get(oldKey);
+        if (arr) {
+          const i = arr.indexOf(old.id);
+          if (i !== -1) arr.splice(i, 1);
+          if (arr.length === 0) state.uidIndex.delete(oldKey);
+        }
+      }
+      const firstRow = $("pktBody").firstElementChild;
+      if (firstRow && Number(firstRow.dataset.id) === old.id) {
+        firstRow.remove();
+      }
+    }
+  }
+
+  function flushIncoming() {
+    state.rafScheduled = false;
+    const batch = state.pendingRender.splice(0);
+    if (!batch.length) return;
+
+    const sc = $("tableScroll");
+    const wasAtBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 48;
+    const tbody = $("pktBody");
+    const frag = document.createDocumentFragment();
+    let addedShown = 0;
+
+    for (const pkt of batch) {
+      indexPacket(pkt);
+      if (matchesFilter(pkt)) {
+        const tr = createRow(pkt);
+        const sel = state.selectedId ? state.byId.get(state.selectedId) : null;
+        if (sel && pairKey(sel) && pairKey(sel) === pairKey(pkt)) {
+          tr.classList.add("paired");
+        }
+        frag.appendChild(tr);
+        addedShown++;
+      }
+    }
+
+    if (addedShown > 0) {
+      tbody.appendChild(frag);
+      if (state.autoscroll && wasAtBottom) {
+        sc.scrollTop = sc.scrollHeight;
+        state.unseenCount = 0;
+        $("newBanner").classList.remove("show");
+      } else if (state.autoscroll && !wasAtBottom) {
+        state.unseenCount += addedShown;
+        $("newCount").textContent = String(state.unseenCount);
+        $("newBanner").classList.add("show");
+      }
+    }
+    updateCountLabel();
+
+    // Update pair link if current selection just received its counterpart.
+    if (state.selectedId) {
+      const sel = state.byId.get(state.selectedId);
+      if (sel) updatePairButton(sel);
+    }
+  }
+
+  function enqueuePackets(list) {
+    if (state.paused) {
+      state.pausedBuffer.push(...list);
+      updateStatusUI();
+      return;
+    }
+    state.pendingRender.push(...list);
+    if (!state.rafScheduled) {
+      state.rafScheduled = true;
+      requestAnimationFrame(flushIncoming);
+    }
+  }
+
+  function updatePairButton(pkt) {
+    const pair = findPairedPacket(pkt);
+    const btn = $("dPairBtn");
+    if (pair) {
+      btn.style.display = "inline-flex";
+      btn.textContent = `⇄ Jump to ${pair.kind} #${pair.id}`;
+      btn.onclick = () => {
+        selectPacket(pair.id);
+        const tr = $("pktBody").querySelector(`tr[data-id="${pair.id}"]`);
+        if (tr) tr.scrollIntoView({ block: "center", behavior: "smooth" });
+      };
+    } else {
+      btn.style.display = "none";
+      btn.onclick = null;
+    }
+  }
+
+  async function selectPacket(id) {
+    const pkt = state.byId.get(id);
+    if (!pkt) return;
+    state.selectedId = id;
+    state.selectedFull = null;
+    highlightRowsForSelection();
+
+    $("detailEmpty").style.display = "none";
+    $("detailContent").style.display = "flex";
+    $("dName").textContent = pkt.name || "Unknown";
+    $("dFullName").textContent = pkt.full_name || "";
+
+    const isC2S = pkt.direction === "C->S";
+    const dDir = $("dDirBadge");
+    dDir.className = `badge ${isC2S ? "c2s" : "s2c"}`;
+    dDir.textContent = isC2S ? "C→S" : "S→C";
+    const dKind = $("dKindBadge");
+    dKind.className = `badge ${(pkt.kind || "").toLowerCase()}`;
+    dKind.textContent = pkt.kind || "?";
+
+    const starred = state.starredIds.has(pkt.id);
+    $("dStarBtn").textContent = starred ? "★ Starred" : "☆ Star";
+    $("dStarBtn").classList.toggle("active", starred);
+
+    updatePairButton(pkt);
+
+    const grid = $("dMetaGrid");
+    grid.innerHTML = "";
+    const metaEntries = [
+      ["Packet #", String(pkt.id)],
+      ["Time", formatTime(pkt.timestamp)],
+      ["Size", `${pkt.size ?? 0} B`],
+      ["Protocol", pkt.protocol || "-"],
+      ["Build", pkt.build || "-"],
+    ];
+    if (pkt.uid !== undefined && pkt.uid !== null) metaEntries.push(["UID", `#${pkt.uid}`]);
+    if (pkt.uuid) metaEntries.push(["UUID", pkt.uuid]);
+    if (pkt.type_url) metaEntries.push(["Type URL", pkt.type_url]);
+    metaEntries.push(["Source", pkt.src || "-"]);
+    metaEntries.push(["Destination", pkt.dst || "-"]);
+
+    for (const [k, v] of metaEntries) {
+      const box = el("div", "meta-item");
+      if (k === "Type URL") box.style.gridColumn = "span 2";
+      box.append(el("div", "meta-k", k));
+      const valEl = el("div", "meta-v", v);
+      valEl.title = v;
+      box.append(valEl);
+      grid.appendChild(box);
+    }
+
+    renderDetailBody();
+
+    // Fetch full record (with hex bytes) in background for Hex & Wire tab.
+    try {
+      const res = await fetch(`/api/packets/${id}`);
+      if (state.selectedId === id) {
+        if (res.ok) {
+          state.selectedFull = await res.json();
+        } else {
+          state.selectedFull = { _error: `Failed to load wire bytes (HTTP ${res.status})` };
+        }
+        if (state.activeTab === "hex") renderDetailBody();
+      }
+    } catch {
+      if (state.selectedId === id) {
+        state.selectedFull = { _error: "Failed to load wire bytes" };
+        if (state.activeTab === "hex") renderDetailBody();
+      }
+    }
+  }
+
+  function renderJsonTree(value, key, path, depth, queryLower, forceExpand) {
+    const isArray = Array.isArray(value);
+    const isObj = value !== null && typeof value === "object" && !isArray;
+    const isContainer = isArray || isObj;
+    const node = el("div", "jt-node");
+    const line = el("div", "jt-line");
+
+    const keyStr = key !== null ? String(key) : "";
+    const valStr = isContainer ? "" : String(value);
+    const isHit =
+      queryLower &&
+      ((keyStr && keyStr.toLowerCase().includes(queryLower)) ||
+        (!isContainer && valStr.toLowerCase().includes(queryLower)));
+    if (isHit) line.classList.add("hit");
+
+    let children = null;
+    let toggleBtn = null;
+    let summaryEl = null;
+
+    if (isContainer) {
+      const entries = isArray ? value.map((v, i) => [i, v]) : Object.entries(value);
+      const count = entries.length;
+      const expanded = forceExpand === true ? true : forceExpand === false ? depth === 0 : depth < 3 || Boolean(queryLower);
+
+      if (count > 0) {
+        toggleBtn = el("button", "jt-toggle", expanded ? "▾" : "▸");
+        line.appendChild(toggleBtn);
+      } else {
+        line.appendChild(el("span", "jt-spacer"));
+      }
+
+      if (key !== null) {
+        line.appendChild(el("span", typeof key === "number" ? "jt-idx" : "jt-key", keyStr));
+        line.appendChild(el("span", "jt-colon", ":"));
+      }
+
+      line.appendChild(el("span", "jt-brace", isArray ? "[" : "{"));
+      if (count === 0) {
+        line.appendChild(el("span", "jt-brace", isArray ? "]" : "}"));
+      } else {
+        summaryEl = el("span", "jt-summary", isArray ? `${count} item${count === 1 ? "" : "s"}` : `${count} field${count === 1 ? "" : "s"}`);
+        summaryEl.style.display = expanded ? "none" : "inline";
+        line.appendChild(summaryEl);
+        const closeInline = el("span", "jt-brace", isArray ? "]" : "}");
+        closeInline.style.display = expanded ? "none" : "inline";
+        line.appendChild(closeInline);
+
+        const copyBtn = el("button", "jt-copy", "copy");
+        copyBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          copyText(JSON.stringify(value, null, 2), `Copied ${path || "root"}`);
+        });
+        line.appendChild(copyBtn);
+
+        children = el("div", "jt-children");
+        children.style.display = expanded ? "block" : "none";
+        for (const [k, v] of entries) {
+          const childPath = isArray ? `${path}[${k}]` : (path ? `${path}.${k}` : String(k));
+          children.appendChild(renderJsonTree(v, k, childPath, depth + 1, queryLower, forceExpand));
+        }
+        const closeLine = el("div", "jt-line");
+        closeLine.append(el("span", "jt-spacer"), el("span", "jt-brace", isArray ? "]" : "}"));
+        children.appendChild(closeLine);
+
+        toggleBtn.addEventListener("click", () => {
+          const open = children.style.display !== "none";
+          children.style.display = open ? "none" : "block";
+          summaryEl.style.display = open ? "inline" : "none";
+          closeInline.style.display = open ? "inline" : "none";
+          toggleBtn.textContent = open ? "▸" : "▾";
+        });
+      }
+      node.appendChild(line);
+      if (children) node.appendChild(children);
+      return node;
+    }
+
+    // Primitive value
+    line.appendChild(el("span", "jt-spacer"));
+    if (key !== null) {
+      line.appendChild(el("span", typeof key === "number" ? "jt-idx" : "jt-key", keyStr));
+      line.appendChild(el("span", "jt-colon", ":"));
+    }
+    if (value === null) {
+      line.appendChild(el("span", "jt-null", "null"));
+    } else if (typeof value === "string") {
+      line.appendChild(el("span", "jt-str", `"${value}"`));
+    } else if (typeof value === "number") {
+      line.appendChild(el("span", "jt-num", String(value)));
+    } else if (typeof value === "boolean") {
+      line.appendChild(el("span", "jt-bool", String(value)));
+    } else {
+      line.appendChild(el("span", "", String(value)));
+    }
+
+    const copyBtn = el("button", "jt-copy", "copy");
+    copyBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      copyText(typeof value === "string" ? value : JSON.stringify(value), `Copied value`);
+    });
+    line.appendChild(copyBtn);
+    node.appendChild(line);
+    return node;
+  }
+
+  function renderHexDump(hexStr) {
+    const pre = el("div", "hex-dump");
+    if (!hexStr) {
+      pre.textContent = "(empty)";
+      return pre;
+    }
+    const clean = hexStr.replace(/\s+/g, "");
+    const bytes = [];
+    for (let i = 0; i < clean.length; i += 2) {
+      bytes.push(parseInt(clean.slice(i, i + 2), 16));
+    }
+    const frag = document.createDocumentFragment();
+    for (let off = 0; off < bytes.length; off += 16) {
+      const slice = bytes.slice(off, off + 16);
+      const offStr = off.toString(16).padStart(4, "0") + "  ";
+      let hexPart = "";
+      let ascPart = "";
+      for (let j = 0; j < 16; j++) {
+        if (j === 8) hexPart += " ";
+        if (j < slice.length) {
+          const b = slice[j];
+          hexPart += b.toString(16).padStart(2, "0") + " ";
+          ascPart += b >= 32 && b <= 126 ? String.fromCharCode(b) : ".";
+        } else {
+          hexPart += "   ";
+        }
+      }
+      frag.append(
+        el("span", "hex-off", offStr),
+        el("span", "hex-bytes", hexPart + " "),
+        el("span", "hex-asc", ascPart + "\n"),
+      );
+    }
+    pre.appendChild(frag);
+    return pre;
+  }
+
+  function renderDetailBody(forceExpand = null) {
+    const pkt = state.selectedId ? state.byId.get(state.selectedId) : null;
+    if (!pkt) return;
+    const body = $("detailBody");
+    body.innerHTML = "";
+
+    $("treeToolbar").style.display = state.activeTab === "tree" ? "flex" : "none";
+    $("rawToolbar").style.display = state.activeTab === "raw" ? "flex" : "none";
+    $("hexToolbar").style.display = state.activeTab === "hex" ? "flex" : "none";
+
+    if (state.activeTab === "tree") {
+      const data = pkt.data;
+      if (data === undefined || data === null) {
+        body.appendChild(el("div", "", "(no decoded payload data)"));
+        return;
+      }
+      if (typeof data === "object" && Object.keys(data).length === 0) {
+        body.appendChild(el("div", "jt-summary", "{}  (empty message — no fields set)"));
+        return;
+      }
+      const q = state.jsonSearch.trim().toLowerCase();
+      body.appendChild(renderJsonTree(data, null, "", 0, q, forceExpand));
+      return;
+    }
+
+    if (state.activeTab === "raw") {
+      const target = state.rawMode === "full" ? (state.selectedFull || pkt) : (pkt.data ?? {});
+      const pre = el("pre", "raw-json", JSON.stringify(target, null, 2));
+      body.appendChild(pre);
+      return;
+    }
+
+    if (state.activeTab === "hex") {
+      const full = state.selectedFull;
+      if (!full) {
+        body.appendChild(el("div", "jt-summary", "Loading raw wire bytes..."));
+        return;
+      }
+      if (full._error) {
+        body.appendChild(el("div", "jt-null", full._error));
+        return;
+      }
+      const pSec = el("div", "hex-section");
+      const pTitle = el("div", "hex-title");
+      pTitle.append(el("span", "", `Decoded Inner Payload (${Math.floor((full.payload_hex || "").length / 2)} B)`));
+      pSec.append(pTitle, renderHexDump(full.payload_hex || ""));
+      body.appendChild(pSec);
+
+      const fSec = el("div", "hex-section");
+      const fTitle = el("div", "hex-title");
+      fTitle.append(el("span", "", `Full Wire Frame (${Math.floor((full.frame_hex || "").length / 2)} B)`));
+      fSec.append(fTitle, renderHexDump(full.frame_hex || ""));
+      body.appendChild(fSec);
+    }
+  }
+
+  // Event bindings
+  let searchTimer = null;
+  $("searchInput").addEventListener("input", (e) => {
+    state.search = e.target.value;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(rebuildTable, 90);
+  });
+
+  $("regexToggle").addEventListener("click", (e) => {
+    state.useRegex = !state.useRegex;
+    e.currentTarget.classList.toggle("active", state.useRegex);
+    rebuildTable();
+  });
+
+  $("bodySearchToggle").addEventListener("click", (e) => {
+    state.searchBody = !state.searchBody;
+    e.currentTarget.classList.toggle("active", state.searchBody);
+    rebuildTable();
+  });
+
+  $("pauseBtn").addEventListener("click", () => togglePause());
+  function togglePause() {
+    state.paused = !state.paused;
+    const btn = $("pauseBtn");
+    btn.textContent = state.paused ? "Resume" : "Pause";
+    btn.classList.toggle("active", state.paused);
+    if (!state.paused && state.pausedBuffer.length > 0) {
+      const buffered = state.pausedBuffer.splice(0);
+      enqueuePackets(buffered);
+    }
+    updateStatusUI();
+  }
+
+  $("autoscrollBtn").addEventListener("click", (e) => {
+    state.autoscroll = !state.autoscroll;
+    e.currentTarget.classList.toggle("active", state.autoscroll);
+    if (state.autoscroll) {
+      const sc = $("tableScroll");
+      sc.scrollTop = sc.scrollHeight;
+      state.unseenCount = 0;
+      $("newBanner").classList.remove("show");
+    }
+  });
+
+  $("newBanner").addEventListener("click", () => {
+    const sc = $("tableScroll");
+    sc.scrollTop = sc.scrollHeight;
+    state.unseenCount = 0;
+    $("newBanner").classList.remove("show");
+  });
+
+  $("tableScroll").addEventListener("scroll", () => {
+    const sc = $("tableScroll");
+    if (sc.scrollHeight - sc.scrollTop - sc.clientHeight < 48) {
+      state.unseenCount = 0;
+      $("newBanner").classList.remove("show");
+    }
+  });
+
+  $("statsBtn").addEventListener("click", (e) => {
+    const open = $("statsDrawer").classList.toggle("open");
+    e.currentTarget.classList.toggle("active", open);
+  });
+
+  $("exportBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    $("exportMenu").classList.toggle("open");
+  });
+  document.addEventListener("click", () => $("exportMenu").classList.remove("open"));
+  $("exportMenu").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-export]");
+    if (!btn) return;
+    const mode = btn.dataset.export;
+    if (mode === "json") {
+      window.location.href = "/api/export?format=json";
+    } else if (mode === "jsonl") {
+      window.location.href = "/api/export?format=jsonl";
+    } else if (mode === "json-hex") {
+      window.location.href = "/api/export?format=json&hex=1";
+    } else if (mode === "filtered-json") {
+      currentMatcher = buildSearchMatcher();
+      const filtered = state.packets.filter(matchesFilter);
+      const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `dofus-filtered-${filtered.length}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast(`Exported ${filtered.length} filtered packets`);
+    }
+  });
+
+  $("clearBtn").addEventListener("click", async () => {
+    await fetch("/api/clear", { method: "POST" });
+  });
+
+  function clearClientState(newStats) {
+    state.packets = [];
+    state.byId.clear();
+    state.uidIndex.clear();
+    state.searchCache.clear();
+    state.starredIds.clear();
+    state.pausedBuffer = [];
+    state.pendingRender = [];
+    state.selectedId = null;
+    state.selectedFull = null;
+    state.unseenCount = 0;
+    $("pktBody").innerHTML = "";
+    $("detailContent").style.display = "none";
+    $("detailEmpty").style.display = "flex";
+    $("newBanner").classList.remove("show");
+    if (newStats) state.stats = newStats;
+    updateStatsUI();
+    updateCountLabel();
+  }
+
+  document.querySelectorAll("[data-dir]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll("[data-dir]").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.dir = btn.dataset.dir;
+      rebuildTable();
+    });
+  });
+
+  document.querySelectorAll("[data-kind]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const k = btn.dataset.kind;
+      if (state.kinds.has(k)) {
+        if (state.kinds.size === 1) return; // Keep at least one selected.
+        state.kinds.delete(k);
+        btn.classList.remove("active");
+      } else {
+        state.kinds.add(k);
+        btn.classList.add("active");
+      }
+      rebuildTable();
+    });
+  });
+
+  $("hidePingBtn").addEventListener("click", (e) => {
+    state.hidePing = !state.hidePing;
+    e.currentTarget.classList.toggle("active", state.hidePing);
+    e.currentTarget.classList.toggle("std", state.hidePing);
+    rebuildTable();
+  });
+
+  $("hideUnknownBtn").addEventListener("click", (e) => {
+    state.hideUnknown = !state.hideUnknown;
+    e.currentTarget.classList.toggle("active", state.hideUnknown);
+    e.currentTarget.classList.toggle("std", state.hideUnknown);
+    rebuildTable();
+  });
+
+  $("starredOnlyBtn").addEventListener("click", (e) => {
+    state.starredOnly = !state.starredOnly;
+    e.currentTarget.classList.toggle("active", state.starredOnly);
+    e.currentTarget.classList.toggle("std", state.starredOnly);
+    rebuildTable();
+  });
+
+  // Detail action buttons
+  $("dStarBtn").addEventListener("click", () => {
+    if (state.selectedId) toggleStar(state.selectedId);
+  });
+  $("dOnlyBtn").addEventListener("click", () => {
+    const pkt = state.selectedId ? state.byId.get(state.selectedId) : null;
+    if (!pkt) return;
+    state.pinnedType = state.pinnedType === pkt.name ? null : pkt.name;
+    renderDynamicChips();
+    rebuildTable();
+  });
+  $("dMuteBtn").addEventListener("click", () => {
+    const pkt = state.selectedId ? state.byId.get(state.selectedId) : null;
+    if (!pkt) return;
+    state.mutedTypes.add(pkt.name);
+    if (state.pinnedType === pkt.name) state.pinnedType = null;
+    renderDynamicChips();
+    rebuildTable();
+    toast(`Muted ${pkt.name}`);
+  });
+  $("dCopyNameBtn").addEventListener("click", () => {
+    const pkt = state.selectedId ? state.byId.get(state.selectedId) : null;
+    if (pkt) copyText(pkt.full_name || pkt.name, "Copied packet name");
+  });
+
+  // Tabs
+  document.querySelectorAll(".tab[data-tab]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab[data-tab]").forEach((t) => t.classList.remove("active"));
+      tab.classList.add("active");
+      state.activeTab = tab.dataset.tab;
+      renderDetailBody();
+    });
+  });
+
+  $("jsonSearch").addEventListener("input", (e) => {
+    state.jsonSearch = e.target.value;
+    renderDetailBody();
+  });
+  $("expandAllBtn").addEventListener("click", () => renderDetailBody(true));
+  $("collapseAllBtn").addEventListener("click", () => renderDetailBody(false));
+  $("copyJsonBtn").addEventListener("click", () => {
+    const pkt = state.selectedId ? state.byId.get(state.selectedId) : null;
+    if (pkt) copyText(JSON.stringify(pkt.data ?? {}, null, 2), "Copied payload JSON");
+  });
+  $("rawPayloadBtn").addEventListener("click", () => {
+    state.rawMode = "payload";
+    $("rawPayloadBtn").classList.add("active");
+    $("rawFullBtn").classList.remove("active");
+    renderDetailBody();
+  });
+  $("rawFullBtn").addEventListener("click", () => {
+    state.rawMode = "full";
+    $("rawFullBtn").classList.add("active");
+    $("rawPayloadBtn").classList.remove("active");
+    renderDetailBody();
+  });
+  $("copyRawBtn").addEventListener("click", () => {
+    const pkt = state.selectedId ? state.byId.get(state.selectedId) : null;
+    if (!pkt) return;
+    const target = state.rawMode === "full" ? (state.selectedFull || pkt) : (pkt.data ?? {});
+    copyText(JSON.stringify(target, null, 2), "Copied JSON");
+  });
+  $("copyHexBtn").addEventListener("click", () => {
+    if (state.selectedFull) copyText(state.selectedFull.payload_hex || "", "Copied payload hex");
+  });
+
+  // Resizer drag
+  (() => {
+    const resizer = $("resizer");
+    const listPane = $("listPane");
+    const detailPane = $("detailPane");
+    const ws = $("workspace");
+    let dragging = false;
+
+    resizer.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      dragging = true;
+      resizer.classList.add("dragging");
+      document.body.style.userSelect = "none";
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const rect = ws.getBoundingClientRect();
+      if (window.innerWidth <= 820) {
+        const pct = Math.min(80, Math.max(20, ((e.clientY - rect.top) / rect.height) * 100));
+        listPane.style.flex = `0 0 ${pct}%`;
+        detailPane.style.flex = `1 1 ${100 - pct}%`;
+      } else {
+        const pct = Math.min(80, Math.max(25, ((e.clientX - rect.left) / rect.width) * 100));
+        listPane.style.flex = `0 0 ${pct}%`;
+        detailPane.style.flex = `1 1 ${100 - pct}%`;
+      }
+    });
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      resizer.classList.remove("dragging");
+      document.body.style.userSelect = "";
+    });
+  })();
+
+  // Keyboard shortcuts
+  window.addEventListener("keydown", (e) => {
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
+    const inInput = tag === "input" || tag === "textarea";
+
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      $("searchInput").focus();
+      $("searchInput").select();
+      return;
+    }
+    if (!inInput && e.key === "/") {
+      e.preventDefault();
+      $("searchInput").focus();
+      return;
+    }
+    if (e.key === "Escape") {
+      if (inInput) {
+        document.activeElement.blur();
+      } else {
+        $("exportMenu").classList.remove("open");
+      }
+      return;
+    }
+    if (inInput) return;
+
+    if (e.key === " ") {
+      e.preventDefault();
+      togglePause();
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const rows = Array.from($("pktBody").children);
+      if (!rows.length) return;
+      e.preventDefault();
+      let idx = rows.findIndex((r) => Number(r.dataset.id) === state.selectedId);
+      if (idx === -1) idx = e.key === "ArrowDown" ? 0 : rows.length - 1;
+      else idx = Math.max(0, Math.min(rows.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)));
+      const targetRow = rows[idx];
+      selectPacket(Number(targetRow.dataset.id));
+      targetRow.scrollIntoView({ block: "nearest" });
+    }
+  });
+
+  // Initial hydration + SSE stream
+  async function connect() {
+    try {
+      const res = await fetch("/api/packets");
+      if (res.ok) {
+        const data = await res.json();
+        state.meta = data.meta || {};
+        state.stats = data.stats || {};
+        if (state.stats.max_packets) state.maxPackets = state.stats.max_packets;
+        state.packets = [];
+        state.byId.clear();
+        state.uidIndex.clear();
+        for (const p of data.packets || []) indexPacket(p);
+        rebuildTable();
+        updateStatsUI();
+      }
+    } catch {}
+
+    const es = new EventSource("/api/events");
+    es.onopen = () => {
+      state.connected = true;
+      updateStatusUI();
+    };
+    es.onerror = () => {
+      state.connected = false;
+      updateStatusUI();
+    };
+    es.addEventListener("info", (ev) => {
+      const info = JSON.parse(ev.data);
+      state.meta = info.meta || state.meta;
+      state.stats = info.stats || state.stats;
+      updateStatusUI();
+      updateStatsUI();
+    });
+    es.addEventListener("meta", (ev) => {
+      state.meta = JSON.parse(ev.data);
+      updateStatusUI();
+    });
+    es.addEventListener("stats", (ev) => {
+      state.stats = JSON.parse(ev.data);
+      updateStatsUI();
+    });
+    es.addEventListener("packets", (ev) => {
+      const batch = JSON.parse(ev.data);
+      if (Array.isArray(batch)) enqueuePackets(batch);
+    });
+    es.addEventListener("clear", (ev) => {
+      const payload = JSON.parse(ev.data);
+      clearClientState(payload.stats);
+    });
+  }
+
+  connect();
+})();
+</script>
+</body>
+</html>
